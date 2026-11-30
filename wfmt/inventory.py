@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from . import config, game_memory
+from .arsenal import parse_flavour, parse_gear
 from .db import Db
 from .http import HttpClient, MarketError
 from .models import InvItem, InvRiven
@@ -152,6 +153,8 @@ class InventoryLoader:
             if data is None:
                 raise GameRequestFailed(status)
             items, rivens = parse_inventory(data)
-            self.db.inventory_save(items, rivens, datetime.now(timezone.utc))
+            now = datetime.now(timezone.utc)
+            self.db.inventory_save(items, rivens, now)
+            self.db.gear_save(parse_gear(data), parse_flavour(data), now)
             log.info("inventory loaded: %d items, %d rivens", len(items), len(rivens))
             return items, rivens

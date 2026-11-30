@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from wfmt.config import ALLOWED_HOSTS
+from wfmt.config import ALLOWED_HOSTS, USER_LINK_HOSTS
 
 PKG = Path(__file__).resolve().parent.parent / "wfmt"
 SOURCES = [p for p in PKG.rglob("*") if p.suffix in {".py", ".html", ".js", ".css"}]
@@ -20,9 +20,21 @@ def test_no_foreign_hosts_in_source():
     for p in SOURCES:
         for host in URL_RE.findall(p.read_text(encoding="utf-8")):
             host = host.lower()
+            if host in USER_LINK_HOSTS and p.suffix == ".js":
+                continue  # plain links the user clicks; never fetched by the program
             if host not in ALLOWED_HOSTS and host not in LOCAL:
                 bad.append(f"{p.name}: {host}")
     assert bad == []
+
+
+def test_user_link_hosts_are_never_contacted():
+    import pytest as _pytest
+    from wfmt.http import check_host
+
+    assert not (USER_LINK_HOSTS & ALLOWED_HOSTS)
+    for host in USER_LINK_HOSTS:
+        with _pytest.raises(Exception):
+            check_host(f"https://{host}/x")
 
 
 def test_no_cdn_in_static():

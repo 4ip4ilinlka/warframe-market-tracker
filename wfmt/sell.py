@@ -41,6 +41,7 @@ class SellRow:
     sub_label: str = ""
     ducats: int | None = None
     vaulted: bool = False
+    crafted: bool = False  # the warframe/weapon this belongs to is already built on the account
 
 
 @dataclass
@@ -287,6 +288,17 @@ def _attr_names(catalog: Catalog, pairs: list[tuple[str, float]]) -> list[tuple[
     return out
 
 
+def is_crafted(catalog: Catalog, item, built: set[str]) -> bool:
+    """True if the set this part belongs to (or the set itself) is already built on the account."""
+    if not built:
+        return False
+    if item.game_ref in built:
+        return True
+    s = set_slug_for(item.slug)
+    owner = catalog.by_slug(s) if s else None
+    return bool(owner and owner.game_ref in built)
+
+
 async def build_sell_list(
     catalog: Catalog,
     http: HttpClient,
@@ -299,6 +311,7 @@ async def build_sell_list(
 ) -> SellList:
     groups, rivens, inv_at, unmatched_groups = _grouped(catalog, db)
     rows = []
+    built = db.gear_refs()
     for (slug, rank), count in groups.items():
         cat = catalog.by_slug(slug)
         prank = price_rank(rank, cat.max_rank)
@@ -327,6 +340,7 @@ async def build_sell_list(
                 sub_label=SUBCAT_LABELS.get(sub, ""),
                 ducats=cat.ducats,
                 vaulted=cat.vaulted,
+                crafted=is_crafted(catalog, cat, built),
             )
         )
     rows.sort(key=lambda r: (r.total is None, -(r.total or 0), r.name))

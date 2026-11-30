@@ -100,3 +100,16 @@ def test_profile_keeps_ephemera_watches(db):
     apply_profile(db, data)
     assert [(w.kind, w.element, w.weapon, w.max_price, w.notify) for w in db.eph_watch_list()] == [
         ("sister", "heat", "tenet_tetra", 300, True)]
+
+
+def test_inventory_snapshot_includes_crafted_gear(db):
+    from wfmt.models import GearItem
+
+    at = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    db.inventory_save([InvItem("/A", 1, None)], [], at)
+    db.gear_save([GearItem("/P/ProteaPrime", "warframe", 30, 2, 1, 900000)], ["/Eph"], at)
+    data = snapshot(db, {}, include_inventory=True)
+    db.gear_save([], [], at)
+    apply_profile(db, data)
+    gear, flavour, _ = db.gear_load()
+    assert [(g.game_ref, g.rank, g.forma) for g in gear] == [("/P/ProteaPrime", 30, 2)] and flavour == ["/Eph"]

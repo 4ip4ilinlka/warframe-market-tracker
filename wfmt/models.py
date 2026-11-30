@@ -150,3 +150,14 @@ class EphLot:
     @property
     def url(self) -> str:
         return f"{"https://warframe.market"}/auction/{self.id}"
+
+
+@dataclass
+class GearItem:
+    """A crafted warframe, weapon, archwing, companion... (one entry per item type)."""
+    game_ref: str
+    category: str
+    rank: int
+    forma: int
+    count: int
+    xp: int

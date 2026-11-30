@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -30,6 +31,7 @@ from .profiles import _check as check_profile, apply_profile, snapshot
 from .scheduler import Scheduler
 from .sell import auto_targets, build_sell_list, fill_prices, select_targets
 from .sets import _owned as owned_counts, buildable_sets, catalog_parts, fill_sets
+from .de_export import DeExport
 from .ephemeras import KINDS as EPH_KINDS, EphemeraTracker, watch_matches as eph_matches
 from .primes import PrimeTracker, fill_prime_prices, localize_next
 from .visual import category_of, part_of, rarity_of, relic_tier
@@ -39,7 +41,7 @@ MEDIAN_TTL_S = 600
 ORDERS_TTL_S = 60
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' https://warframe.market; connect-src 'self'; "
+    "img-src 'self' https://warframe.market https://content.warframe.com; connect-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
@@ -64,6 +66,7 @@ class AppState:
     fill_task: Any = None
     primes: Any = None
     ephemeras: Any = None
+    de: Any = None
     orders_cache: list | None = None
     orders_at: float = 0.0
 
@@ -84,7 +87,22 @@ async def build_state() -> AppState:
     st.inventory = InventoryLoader(http, db)
     st.primes = PrimeTracker(http, catalog, config.data_dir())
     st.ephemeras = EphemeraTracker(http, db, config.data_dir())
+    st.de = DeExport(http, config.data_dir())
     return st
+
+
+def _gear_category(tags: list[str]) -> str | None:
+    """Arsenal category of a market set, by its tags."""
+    if "warframe" in tags:
+        return "warframe"
+    for t in ("primary", "secondary", "melee"):
+        if t in tags:
+            return t
+    if "archwing" in tags:
+        return "archwing"
+    if "sentinel" in tags:
+        return "companion"
+    return None
 
 
 def err(status: int, message: str, **extra) -> JSONResponse:
@@ -212,6 +230,8 @@ def create_app(
                 st.spawn(_auto_refresh(st))
             if st.primes is not None:
                 st.spawn(_primes_loop(st))
+            if st.de is not None and st.http:
+                st.spawn(st.de.load())
             if st.ephemeras is not None and st.http:
                 sch = st.scheduler
                 st.spawn(st.ephemeras.run(lambda: sch is None or sch.ui_active()))
@@ -667,11 +687,13 @@ def create_app(
         tr = st.primes
         data = (tr.data if tr is not None else None) or {"primes": [], "varzia": None}
         owned = owned_counts(st.catalog, st.db)
+        built = st.db.gear_refs()
         out = []
         for p in data["primes"]:
             parts = catalog_parts(st.catalog, p["slug"])
             snap = st.db.price_latest(p["slug"], None)
-            out.append({**p, "total_parts": len(parts), "owned_parts": sum(1 for x in parts if owned.get(x, 0) > 0),
+            item = st.catalog.by_slug(p["slug"])
+            out.append({**p, "crafted": bool(item and item.game_ref in built), "total_parts": len(parts), "owned_parts": sum(1 for x in parts if owned.get(x, 0) > 0),
                         "owned_sets": owned.get(p["slug"], 0), "set_price": snap.sell_min if snap else None})
         return {"primes": out, "varzia": localize_next(data.get("varzia"), st.catalog),
                 "updated_at": datetime.fromtimestamp(tr.updated_at, timezone.utc).isoformat() if tr and tr.updated_at else None,
@@ -703,7 +725,9 @@ def create_app(
             e = names.get((l.kind, l.element))
             out_lots.append({**asdict(l), "url": l.url, "weapon_name": tr.weapon_name(l.kind, l.weapon),
                              "ephemera": e.name if e else l.element, "thumb": e.thumb if e else None})
-        return {"summary": tr.summary(), "lots": out_lots, "watches": watches,
+        flavour = set(S(request).db.gear_load()[1])
+        summary = [{**s, "owned": bool(s.get("game_ref")) and s["game_ref"] in flavour} for s in tr.summary()]
+        return {"summary": summary, "lots": out_lots, "watches": watches,
                 "updated_at": datetime.fromtimestamp(tr.updated_at, timezone.utc).isoformat() if tr.updated_at else None,
                 "error": tr.error}
 
@@ -713,6 +737,18 @@ def create_app(
         if tr is None or kind not in EPH_KINDS:
             return []
         return sorted(({"slug": k, "name": v} for k, v in tr.weapons.get(kind, {}).items()), key=lambda w: w["name"])
+
+    @app.get("/api/ephemeras/{kind}/{element}/animation")
+    async def ephemera_animation(request: Request, kind: str, element: str):
+        tr = S(request).ephemeras
+        try:
+            data = await tr.animation(kind, element) if tr is not None else None
+        except Exception as e:
+            log.info("ephemera animation failed: %s", type(e).__name__)
+            return err(502, "Маркет не отдал анимацию")
+        if data is None:
+            return err(404, "Нет анимации")
+        return Response(data, media_type="image/webp", headers={"Cache-Control": "max-age=86400"})
 
     @app.post("/api/ephemeras/watch")
     async def ephemera_watch_add(request: Request, body: EphWatchIn):
@@ -731,6 +767,41 @@ def create_app(
         if tr is not None:
             tr.remove_watch(watch_id)
         return {"ok": True}
+
+    # --- arsenal: what is already crafted on the account ---
+    @app.get("/api/arsenal")
+    async def arsenal(request: Request):
+        st = S(request)
+        gear, _, gear_at = st.db.gear_load()
+        de = st.de
+        built = {g.game_ref for g in gear}
+        out = []
+        for g in gear:
+            info = de.get(g.game_ref) if de else None
+            mk = st.catalog.by_game_ref(g.game_ref)
+            mk_set = mk if mk is not None and "set" in mk.tags else None
+            snap = st.db.price_latest(mk_set.slug, None) if mk_set else None
+            name = (info or {}).get("name") or (re.sub(r":\s*Комплект$", "", mk.name_ru) if mk else g.game_ref.rsplit("/", 1)[-1])
+            out.append({
+                **asdict(g), "name": name, "icon": de.icon(g.game_ref) if de else None,
+                "thumb": mk.thumb if mk else None, "mr": (info or {}).get("mr"),
+                "prime": "Prime" in g.game_ref.rsplit("/", 1)[-1] or bool(mk and "prime" in mk.tags),
+                "set_slug": mk_set.slug if mk_set else None, "set_price": snap.sell_min if snap else None,
+            })
+        missing = []
+        for item in st.catalog.items:
+            if "set" not in item.tags or "prime" not in item.tags or item.game_ref in built:
+                continue
+            cat = _gear_category(item.tags)
+            if cat is None:
+                continue
+            snap = st.db.price_latest(item.slug, None)
+            missing.append({"slug": item.slug, "name": re.sub(r":\s*Комплект$", "", item.name_ru), "category": cat,
+                            "thumb": item.thumb, "icon": de.icon(item.game_ref) if de else None,
+                            "set_price": snap.sell_min if snap else None})
+        missing.sort(key=lambda m: m["name"])
+        return {"gear": out, "missing": missing, "gear_at": gear_at.isoformat() if gear_at else None,
+                "inventory_at": (inv_at.isoformat() if (inv_at := st.db.inventory_load()[2]) else None)}
 
     @app.get("/api/sets")
     async def sets(request: Request):

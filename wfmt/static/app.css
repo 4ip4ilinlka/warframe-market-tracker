@@ -911,3 +911,79 @@ dialog.palette { margin: 12vh auto auto; padding: 0; width: min(620px, calc(100v
 .eph-lot-name { font-weight: 500; }
 .eph-lot .ico { border-radius: 10px; }
 .eph-note { margin: 16px 2px 0; color: var(--faint); font-size: 12px; }
+
+/* ===== crafted / owned tags ===== */
+.tag.crafted { background: rgba(99, 201, 180, .12); color: var(--down); }
+.tag.crafted svg, .eph-owned svg { width: 12px; height: 12px; margin-right: 3px; vertical-align: -1px; }
+.tag.owned { background: rgba(99, 201, 180, .12); color: var(--down); }
+
+/* ===== arsenal tab ===== */
+.ars-reload { display: flex; align-items: center; gap: 16px; border-color: rgba(214, 178, 110, .45);
+  background: linear-gradient(90deg, var(--gold-soft), var(--surface) 70%); }
+.ars-reload > div { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.ars-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+@media (max-width: 900px) { .ars-tiles { grid-template-columns: repeat(2, 1fr); } }
+.ars-tiles .stat .value { font-size: 24px; }
+.ars-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.gear-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--r-l);
+  background: var(--surface); border: 1px solid var(--line); overflow: hidden;
+  transition: border-color .2s, transform .22s var(--ease), box-shadow .22s; }
+.gear-card.clickable { cursor: pointer; }
+.gear-card:hover { transform: translateY(-2px); border-color: #4a5180; box-shadow: var(--shadow-1); }
+.gear-card.enter { animation: rowin .35s var(--ease) both; animation-delay: calc(var(--i, 0) * 15ms); }
+.gear-card.mastered::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, #8f7340, var(--gold)); }
+.gear-card.missing { border-style: dashed; }
+.gear-card.missing .ico { filter: grayscale(.55) brightness(.85); }
+.gc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gear-card .ico { width: 56px; height: 56px; border-radius: 14px; }
+.gear-ico img { object-fit: contain; padding: 3px; }
+.gc-name { font-weight: 600; line-height: 1.25; font-size: 14px; }
+.gc-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.gc-meta .tag { font-size: 11px; }
+.tag.prime-tag { background: var(--gold-soft); color: var(--gold); }
+.tag.forma { display: inline-flex; align-items: center; gap: 4px; }
+.tag.forma .fm { width: 9px; height: 9px; border: 2px solid #c9a24a; border-radius: 2px; transform: rotate(45deg); }
+.gc-price { display: flex; align-items: baseline; justify-content: space-between; margin-top: auto; font-size: 12px; }
+.rank-ring { position: relative; width: 42px; height: 42px; flex: none; }
+.rank-ring .ring { width: 42px; height: 42px; transform: rotate(-90deg); }
+.rank-ring circle { fill: none; stroke-width: 3.5; }
+.rank-ring .bg { stroke: var(--surface-3); }
+.rank-ring .fg { stroke: #6f8dff; stroke-linecap: round; transition: stroke-dashoffset .6s var(--ease); }
+.rank-ring .ring.max .fg { stroke: var(--gold); }
+.rank-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* ===== ephemera: owned badge, view button, viewer ===== */
+.eph-owned { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; color: var(--down); background: rgba(99, 201, 180, .14); }
+.eph-view { position: absolute; left: 50%; bottom: -6px; transform: translate(-50%, 4px); padding: 2px 9px; border-radius: 999px; font-size: 11px;
+  background: rgba(10, 12, 22, .85); border: 1px solid color-mix(in srgb, var(--el) 60%, transparent); color: var(--text);
+  opacity: 0; transition: opacity .2s, transform .2s var(--ease); white-space: nowrap; }
+.eph-card:hover .eph-view, .eph-view:focus-visible { opacity: 1; transform: translate(-50%, 0); }
+.eph-viewer { width: min(960px, calc(100vw - 32px)); max-width: none; padding: 18px 20px; }
+.ev-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.ev-head .ico { border-radius: 12px; }
+.ev-title { flex: 1; min-width: 0; }
+.ev-title h2 { margin: 0; font: 600 18px/1.25 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.ev-title .dim { font-size: 12.5px; }
+.ev-stage { position: relative; height: min(520px, 58vh); border-radius: var(--r-l); overflow: hidden; cursor: grab; touch-action: none;
+  background: radial-gradient(70% 80% at 50% 45%, #2a2e44, #0d0f1a); border: 1px solid var(--line); user-select: none; }
+.ev-stage.dragging { cursor: grabbing; }
+.ev-stage canvas { width: 100%; height: 100%; display: block; }
+.ev-stage img { width: 100%; height: 100%; object-fit: contain; }
+.ev-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
+.ev-loading[hidden] { display: none; }
+.ev-loading .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--gold); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ev-hint { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 12px;
+  background: rgba(8, 10, 18, .7); color: var(--muted); pointer-events: none; transition: opacity .4s; white-space: nowrap; }
+.ev-hint.gone { opacity: 0; }
+.ev-controls { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.ev-controls input[type=range] { flex: 1; accent-color: var(--gold); }
+.ev-zoom { width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
+.play-ico { width: 0; height: 0; border-left: 11px solid currentColor; border-top: 7px solid transparent; border-bottom: 7px solid transparent; margin-left: 3px; }
+.pause-ico { width: 10px; height: 13px; border-left: 3.5px solid currentColor; border-right: 3.5px solid currentColor; }
+.ev-note { margin: 10px 0 0; font-size: 12px; }
+.ev-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.ev-foot .btn { text-decoration: none; }
+.ev-market { margin-left: auto; display: inline-flex; align-items: baseline; gap: 5px; font-size: 13px; }
+a.btn { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: var(--r-s); font-size: 13.5px; }

@@ -18,8 +18,15 @@ ALLOWED_HOSTS = frozenset(
         # official Digital Extremes drop tables (the page redirects to DE's file storage)
         "www.warframe.com",
         "warframe-web-assets.nyc3.cdn.digitaloceanspaces.com",
+        # official DE item export: names and icons of all warframes and weapons
+        "origin.warframe.com",
+        "content.warframe.com",
     }
 )
+
+# Sites the page links to for the user to open in their own browser (videos, wiki).
+# The program itself never sends requests there: they are not in ALLOWED_HOSTS.
+USER_LINK_HOSTS = frozenset({"www.youtube.com", "warframe.fandom.com"})
 
 MARKET_API = "https://api.warframe.market"
 MARKET_ASSETS = "https://warframe.market/static/assets/"

@@ -499,3 +499,97 @@ def test_ephemera_watch_rejects_unknown(client, state, tmp_path):
 def test_ephemera_weapons(client, state, tmp_path):
     _eph_tracker(state, tmp_path)
     assert client.get("/api/ephemeras/weapons?kind=lich").json() == [{"slug": "kuva_kohm", "name": "Кува Ком"}]
+
+
+class FakeDe:
+    def __init__(self, items, icons=None):
+        self.items, self.icons = items, icons or {}
+
+    def get(self, ref):
+        return self.items.get(ref)
+
+    def icon(self, ref):
+        i = self.items.get(ref)
+        return i["icon"] if i else self.icons.get(ref)
+
+
+def _arsenal_state(state):
+    from wfmt.models import GearItem
+
+    state.catalog._index({"fetched_at": 0, "weapons": [], "attrs": [], "items": [
+        {"id": "s1", "slug": "protea_prime_set", "game_ref": "/P/ProteaPrime", "name_ru": "Протея Прайм: Комплект",
+         "name_en": "Protea Prime Set", "tags": ["warframe", "prime", "set"], "max_rank": None, "thumb": "p.png"},
+        {"id": "s2", "slug": "soma_prime_set", "game_ref": "/W/SomaPrime", "name_ru": "Сома Прайм: Комплект",
+         "name_en": "Soma Prime Set", "tags": ["weapon", "prime", "set", "primary"], "max_rank": None, "thumb": "s.png"},
+    ]})
+    now = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    state.db.gear_save([GearItem("/P/ProteaPrime", "warframe", 30, 2, 1, 900000),
+                        GearItem("/E/Excalibur", "warframe", 12, 0, 1, 144000)], [], now)
+    state.db.price_save(PriceSnapshot("protea_prime_set", None, 120, 100, None, 0, now))
+    state.db.price_save(PriceSnapshot("soma_prime_set", None, 40, 30, None, 0, now))
+    state.de = FakeDe({"/P/ProteaPrime": {"name": "Протея Прайм", "category": "warframe", "mr": 0, "icon": "https://content.warframe.com/PublicExport/p.png"},
+                       "/E/Excalibur": {"name": "Экскалибур", "category": "warframe", "mr": 0, "icon": None}})
+
+
+def test_arsenal_lists_crafted_gear_and_missing_primes(client, state):
+    _arsenal_state(state)
+    d = client.get("/api/arsenal").json()
+    g = {x["game_ref"]: x for x in d["gear"]}
+    p = g["/P/ProteaPrime"]
+    assert (p["name"], p["category"], p["rank"], p["forma"], p["prime"], p["set_slug"], p["set_price"]) == (
+        "Протея Прайм", "warframe", 30, 2, True, "protea_prime_set", 120)
+    assert p["icon"] == "https://content.warframe.com/PublicExport/p.png"
+    e = g["/E/Excalibur"]
+    assert (e["name"], e["prime"], e["set_slug"]) == ("Экскалибур", False, None)
+    (m,) = d["missing"]
+    assert (m["slug"], m["name"], m["category"], m["set_price"]) == ("soma_prime_set", "Сома Прайм", "primary", 40)
+    assert d["gear_at"] is not None
+
+
+def test_arsenal_empty_until_inventory_reloaded(client, state):
+    d = client.get("/api/arsenal").json()
+    assert d["gear"] == [] and d["gear_at"] is None
+
+
+def test_primes_mark_crafted(client, state):
+    _arsenal_state(state)
+
+    class FakePrimes:
+        data = {"primes": [{"slug": "protea_prime_set", "name": "Протея Прайм: Комплект", "name_en": "Protea Prime Set", "thumb": None,
+                            "kind": "warframe", "status": "vaulted", "relics": [], "evergreen": False}], "varzia": None}
+        updated_at = 0
+        error = None
+
+    state.primes = FakePrimes()
+    (p,) = client.get("/api/primes").json()["primes"]
+    assert p["crafted"] is True
+
+
+def test_ephemeras_mark_owned(client, state, tmp_path):
+    from wfmt.models import GearItem
+
+    tr = _eph_tracker(state, tmp_path)
+    tr.ephemeras[0].game_ref = "/Lotus/Upgrades/Skins/Effects/Kuva/KuvaFireEphemera"
+    state.db.gear_save([GearItem("/E/Excalibur", "warframe", 1, 0, 1, 1000)], ["/Lotus/Upgrades/Skins/Effects/Kuva/KuvaFireEphemera"],
+                       datetime(2026, 11, 30, tzinfo=timezone.utc))
+    (s,) = client.get("/api/ephemeras").json()["summary"]
+    assert s["owned"] is True
+
+
+def test_ephemera_animation_is_proxied_and_cached(client, state, tmp_path):
+    import respx as _respx
+    import httpx as _httpx
+    from wfmt.http import HttpClient as _Http
+
+    tr = _eph_tracker(state, tmp_path)
+    tr.ephemeras[0].animation = "lich_ephemeras/animations/vengeful_flame.webp"
+    state.http = _Http(max_rps=1000)
+    tr.http = state.http
+    with _respx.mock:
+        route = _respx.get("https://warframe.market/static/assets/lich_ephemeras/animations/vengeful_flame.webp").mock(
+            return_value=_httpx.Response(200, content=b"RIFFxxxxWEBP"))
+        r1 = client.get("/api/ephemeras/lich/heat/animation")
+        r2 = client.get("/api/ephemeras/lich/heat/animation")
+    assert r1.status_code == 200 and r1.content == b"RIFFxxxxWEBP" and r1.headers["content-type"] == "image/webp"
+    assert r2.content == b"RIFFxxxxWEBP" and route.call_count == 1
+    assert client.get("/api/ephemeras/lich/void/animation").status_code == 404

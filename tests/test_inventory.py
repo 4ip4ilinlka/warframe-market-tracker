@@ -206,3 +206,16 @@ async def test_access_denied_is_reported(http, db):
 
     with pytest.raises(GameAccessDenied):
         await InventoryLoader(http, db, clock=Clock(), find_pid=lambda: 1, find_credentials=deny).fetch()
+
+
+@respx.mock
+async def test_fetch_saves_crafted_gear_and_ephemeras(http, db):
+    db.setting_set("inventory_enabled", "1")
+    data = sample()
+    data["Suits"] = [{"ItemType": "/Lotus/Powersuits/Odalisk/ProteaPrime", "XP": 900000}]
+    data["FlavourItems"] = [{"ItemType": "/Lotus/Upgrades/Skins/Effects/Kuva/KuvaLightningEphemera"}]
+    respx.get(INV_API).mock(return_value=httpx.Response(200, json=data))
+    await make_loader(http, db, Clock()).fetch()
+    gear, flavour, at = db.gear_load()
+    assert [(g.game_ref, g.rank) for g in gear] == [("/Lotus/Powersuits/Odalisk/ProteaPrime", 30)]
+    assert flavour == ["/Lotus/Upgrades/Skins/Effects/Kuva/KuvaLightningEphemera"] and at is not None

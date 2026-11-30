@@ -184,6 +184,9 @@ function rankTag(rank, maxRank) {
 function ducatTag(d) {
   return d ? h("span", { class: "tag ducats", title: "Дукаты у Баро Ки'Тира" }, h("i", { class: "dc" }), d) : null;
 }
+function craftedTag(c) {
+  return c ? h("span", { class: "tag crafted", title: "Это у вас уже собрано — деталь можно продавать" }, svg("check"), "собрано") : null;
+}
 function vaultTag(v) {
   return v ? h("span", { class: "tag vaulted", title: "Больше не выпадает в игре — цена обычно растёт" }, "в хранилище") : null;
 }
@@ -263,7 +266,7 @@ function showTab(name) {
 }
 $$(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 function refreshTab() {
-  ({ watch: loadPrices, rivens: loadRivens, inventory: loadSell, orders: loadOrders, alerts: loadAlerts, primes: loadPrimes, ephemeras: loadEphemeras })[currentTab]();
+  ({ watch: loadPrices, rivens: loadRivens, inventory: loadSell, orders: loadOrders, alerts: loadAlerts, primes: loadPrimes, ephemeras: loadEphemeras, arsenal: loadArsenal })[currentTab]();
 }
 
 // ---------- status ----------
@@ -549,7 +552,7 @@ function sellRow(r) {
     clickableItem(h("div", { class: "item" }, cb, itemIcon(r),
       h("div", { class: "item-text" },
         h("span", { class: "item-name", title: r.name }, r.name),
-        h("div", { class: "item-meta" }, h("span", {}, `×${fmt(r.count)}`), partTag(r.part), rankTag(r.rank, r.max_rank), ducatTag(r.ducats), vaultTag(r.vaulted), saleTag(r.listed), hint))), r.slug, r.price_rank, { count: r.count, rank: r.rank, unit_price: r.unit_price }),
+        h("div", { class: "item-meta" }, h("span", {}, `×${fmt(r.count)}`), partTag(r.part), rankTag(r.rank, r.max_rank), ducatTag(r.ducats), vaultTag(r.vaulted), craftedTag(r.crafted), saleTag(r.listed), hint))), r.slug, r.price_rank, { count: r.count, rank: r.rank, unit_price: r.unit_price }),
     h("div", { class: "col-num hide-s" }, plat(r.market_min)),
     h("div", { class: "col-num" }, plat(r.unit_price),
       r.price_at
@@ -586,7 +589,7 @@ function renderSell() {
   renderSubChips(d);
   const f = sellFilter;
   const rows = d.rows.filter(r =>
-    (!f.status || (f.status === "listed" ? !!r.listed : !r.listed)) &&
+    (!f.status || (f.status === "crafted" ? r.crafted : f.status === "listed" ? !!r.listed : !r.listed)) &&
     (!f.cat || r.category === f.cat) &&
     (!f.sub || r.sub === f.sub) &&
     (!f.q || r.name.toLowerCase().includes(f.q) || r.slug.includes(f.q))).sort(sorter(SELL_KEYS[f.sort] || SELL_KEYS.total, f.dir));
@@ -1635,7 +1638,8 @@ function primeCard(p, i) {
       h("div", {}, h("div", { class: "nm" }, p.name.replace(/: Комплект$/, "")), h("div", { class: "en" }, p.name_en.replace(/ Set$/, "")))),
     h("div", { class: "meta-row" },
       h("span", { class: `status-badge ${p.status}` }, h("i"), PRIME_STATUS_RU[p.status]),
-      p.evergreen ? h("span", { class: "tag", title: "Всегда есть в постоянном ассортименте Варзии" }, "у Варзии всегда") : null),
+      p.evergreen ? h("span", { class: "tag", title: "Всегда есть в постоянном ассортименте Варзии" }, "у Варзии всегда") : null,
+      craftedTag(p.crafted)),
     p.total_parts ? h("div", { class: `own${full ? " full" : ""}`, title: "Сколько разных деталей этого комплекта есть в инвентаре" },
       h("span", {}, full ? "все детали есть" : `деталей: ${p.owned_parts}/${p.total_parts}`),
       h("span", { class: "bar" }, h("i", { style: `width:${Math.round((p.owned_parts / p.total_parts) * 100)}%` }))) : null,
@@ -1712,7 +1716,11 @@ function ephCard(e, i) {
     class: `eph-card el-${e.element}${selected ? " selected" : ""}${e.count ? "" : " none"}${ephState.animate ? " enter" : ""}`,
     title: e.name_en, onclick: () => { ephState.element = selected ? null : e.element; renderEph(); } },
     h("div", { class: "eph-art" }, ephIcon(e, 64),
-      e.animation ? h("img", { class: "eph-anim", src: ASSETS + e.animation, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null),
+      e.animation ? h("img", { class: "eph-anim", src: ASSETS + e.animation, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+      h("span", { class: "eph-view", role: "button", tabindex: "0", title: "Посмотреть эфемеру крупно",
+        onclick: ev2 => { ev2.stopPropagation(); openEphViewer(e); },
+        onkeydown: ev2 => { if (ev2.key === "Enter") { ev2.preventDefault(); ev2.stopPropagation(); openEphViewer(e); } } }, "смотреть")),
+    e.owned ? h("span", { class: "eph-owned", title: "Эта эфемера уже есть у вас в игре" }, svg("check"), "есть") : null,
     h("div", { class: "eph-name" }, e.name),
     h("div", { class: "eph-el" }, h("i"), ELEMENT_RU[e.element] || e.element),
     h("div", { class: "eph-stat" },
@@ -1821,6 +1829,317 @@ async function loadEphemeras() {
   if (first || !$("#eph-pick").options.length) fillEphForm();
   if (!d.summary.length) setTimeout(() => currentTab === "ephemeras" && loadEphemeras(), 3000);
 }
+
+
+// ---------- arsenal: crafted gear ----------
+const GEAR_RU = { warframe: "Варфреймы", primary: "Основное", secondary: "Вторичное", melee: "Ближний бой",
+  archwing: "Арчвинги", archgun: "Арк-пушки", archmelee: "Арк-ближний бой", necramech: "Некрамехи",
+  companion: "Компаньоны", companion_weapon: "Оружие компаньонов", special: "Особое" };
+const GEAR_ONE = { warframe: "варфрейм", primary: "основное", secondary: "вторичное", melee: "ближний бой",
+  archwing: "арчвинг", archgun: "арк-пушка", archmelee: "арк-ближний бой", necramech: "некрамех",
+  companion: "компаньон", companion_weapon: "оружие компаньона", special: "особое" };
+const GEAR_ORDER = Object.keys(GEAR_RU);
+const arsState = { view: "have", cat: "", q: "", sort: "name", prime: false, data: null, animate: true };
+
+$$("#ars-view .chip").forEach(c => c.addEventListener("click", () => {
+  arsState.view = c.dataset.v; arsState.cat = ""; arsState.animate = true;
+  for (const x of $$("#ars-view .chip")) x.setAttribute("aria-pressed", String(x === c));
+  renderArsenal();
+}));
+let arsSearchTimer;
+$("#ars-search").addEventListener("input", e => {
+  clearTimeout(arsSearchTimer);
+  arsSearchTimer = setTimeout(() => { arsState.q = e.target.value.trim().toLowerCase(); arsState.animate = true; renderArsenal(); }, 150);
+});
+$("#ars-sort").addEventListener("change", e => { arsState.sort = e.target.value; arsState.animate = true; renderArsenal(); });
+$("#ars-prime").addEventListener("change", e => { arsState.prime = e.target.checked; arsState.animate = true; renderArsenal(); });
+$("#ars-go-load").addEventListener("click", () => showTab("inventory"));
+
+function gearIcon(g, size) {
+  if (!g.icon) return itemIcon({ thumb: g.thumb, part: g.set_slug ? "set" : null, category: g.prime ? "prime" : "other" }, size);
+  const box = h("div", { class: "ico has-img gear-ico", style: size ? `width:${size}px;height:${size}px` : null });
+  const img = h("img", { src: g.icon, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+  img.addEventListener("load", () => img.classList.add("loaded"));
+  img.addEventListener("error", () => { box.replaceWith(itemIcon({ thumb: g.thumb, category: "other" }, size)); });
+  box.append(img, h("span", { class: "fallback" }, svg("gear")));
+  return box;
+}
+
+function rankRing(rank, max) {
+  const r = 17, c = 2 * Math.PI * r, frac = Math.min(1, rank / max);
+  const s = document.createElementNS(SVGNS, "svg");
+  s.setAttribute("viewBox", "0 0 40 40");
+  s.setAttribute("class", `ring${rank >= 30 ? " max" : ""}`);
+  s.innerHTML = `<circle cx="20" cy="20" r="${r}" class="bg"/><circle cx="20" cy="20" r="${r}" class="fg" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>`;
+  return h("div", { class: "rank-ring", title: rank >= 30 ? `Ранг ${rank}: мастерство получено` : `Ранг ${rank} из ${max}` }, s, h("b", {}, rank));
+}
+
+function gearCard(g, i) {
+  const max = g.rank > 30 || g.category === "necramech" || /Kuva|Tenet|Coda/.test(g.game_ref) ? 40 : 30;
+  const card = h("div", { class: `gear-card${g.rank >= 30 ? " mastered" : ""}${arsState.animate && i < 40 ? " enter" : ""}${g.set_slug ? " clickable" : ""}`,
+    title: g.set_slug ? "Открыть карточку комплекта на рынке" : g.name,
+    onclick: g.set_slug ? () => openItem(g.set_slug, null, { count: 1 }) : null },
+    h("div", { class: "gc-top" }, gearIcon(g, 56), rankRing(g.rank, max)),
+    h("div", { class: "gc-name" }, g.name),
+    h("div", { class: "gc-meta" },
+      h("span", { class: "dim" }, GEAR_ONE[g.category] || g.category),
+      g.prime ? h("span", { class: "tag prime-tag" }, "прайм") : null,
+      g.forma ? h("span", { class: "tag forma", title: "Вложено форм" }, h("i", { class: "fm" }), g.forma) : null,
+      g.count > 1 ? h("span", { class: "tag", title: "Сколько штук на аккаунте" }, `×${g.count}`) : null),
+    g.set_slug ? h("div", { class: "gc-price" }, h("span", { class: "dim" }, "комплект на рынке"), plat(g.set_price)) : null);
+  if (arsState.animate && i < 40) card.style.setProperty("--i", i);
+  return card;
+}
+
+function missingCard(m, i) {
+  const card = h("div", { class: `gear-card missing clickable${arsState.animate && i < 40 ? " enter" : ""}`, title: "Открыть карточку комплекта",
+    onclick: () => openItem(m.slug, null, { count: 1 }) },
+    h("div", { class: "gc-top" }, gearIcon({ ...m, prime: true, set_slug: m.slug }, 56)),
+    h("div", { class: "gc-name" }, m.name),
+    h("div", { class: "gc-meta" }, h("span", { class: "dim" }, GEAR_ONE[m.category] || m.category), h("span", { class: "tag" }, "не собран")),
+    h("div", { class: "gc-price" }, h("span", { class: "dim" }, "комплект на рынке"), plat(m.set_price)));
+  if (arsState.animate && i < 40) card.style.setProperty("--i", i);
+  return card;
+}
+
+function renderArsenal() {
+  const d = arsState.data;
+  if (!d) return;
+  const f = arsState;
+  const src = f.view === "have" ? d.gear : d.missing;
+  const counts = {};
+  for (const g of src) if (!f.prime || g.prime !== false) counts[g.category] = (counts[g.category] || 0) + 1;
+  const cats = GEAR_ORDER.filter(c => counts[c]);
+  if (f.cat && !counts[f.cat]) f.cat = "";
+  $("#ars-cats").replaceChildren(
+    h("button", { class: "chip", "aria-pressed": String(!f.cat), onclick: () => { f.cat = ""; f.animate = true; renderArsenal(); } },
+      "Все", h("span", { class: "n" }, src.length)),
+    ...cats.map(c => h("button", { class: "chip", "aria-pressed": String(f.cat === c), onclick: () => { f.cat = c; f.animate = true; renderArsenal(); } },
+      GEAR_RU[c], h("span", { class: "n" }, counts[c]))));
+  $("#ars-prime").closest("label").hidden = f.view !== "have";
+  let list = src.filter(g => (!f.cat || g.category === f.cat) && (!f.q || g.name.toLowerCase().includes(f.q))
+    && (f.view !== "have" || !f.prime || g.prime));
+  const by = {
+    name: (a, b) => a.name.localeCompare(b.name, "ru"),
+    rank: (a, b) => (b.rank ?? 0) - (a.rank ?? 0) || a.name.localeCompare(b.name, "ru"),
+    price: (a, b) => (b.set_price ?? -1) - (a.set_price ?? -1) || a.name.localeCompare(b.name, "ru"),
+    forma: (a, b) => (b.forma ?? 0) - (a.forma ?? 0) || a.name.localeCompare(b.name, "ru"),
+  }[f.sort] || ((a, b) => a.name.localeCompare(b.name, "ru"));
+  list = [...list].sort(by);
+  $("#ars-grid").replaceChildren(...list.map(f.view === "have" ? gearCard : missingCard));
+  f.animate = false;
+  $("#ars-empty").hidden = list.length > 0;
+  $("#ars-empty").textContent = !src.length
+    ? (f.view === "have" ? "Собранное снаряжение появится после загрузки инвентаря." : "Все прайм-комплекты с рынка у вас собраны.")
+    : "Под фильтр ничего не подошло.";
+}
+
+function renderArsTiles(d) {
+  const by = c => d.gear.filter(g => g.category === c).length;
+  const weapons = d.gear.filter(g => ["primary", "secondary", "melee", "archgun", "archmelee", "companion_weapon"].includes(g.category)).length;
+  const mastered = d.gear.filter(g => g.rank >= 30).length;
+  const forma = d.gear.reduce((s, g) => s + (g.forma || 0), 0);
+  const tile = (icon, label, value, note) => h("div", { class: "stat" },
+    h("div", { class: "label" }, svg(icon), label), h("div", { class: "value" }, value), note ? h("div", { class: "note" }, note) : null);
+  $("#ars-tiles").replaceChildren(
+    tile("chassis", "Варфреймы", fmt(by("warframe")), `праймов: ${d.gear.filter(g => g.category === "warframe" && g.prime).length}`),
+    tile("barrel", "Оружие", fmt(weapons), `праймов: ${d.gear.filter(g => g.prime && g.category !== "warframe").length}`),
+    tile("check", "Ранг 30 и выше", `${fmt(mastered)} / ${fmt(d.gear.length)}`, "мастерство получено"),
+    tile("arcane", "Вложено форм", fmt(forma), d.missing.length ? `не собрано праймов: ${d.missing.length}` : "все праймы собраны"));
+}
+
+async function loadArsenal() {
+  let d;
+  try { d = await api("/api/arsenal"); } catch (e) { toast(e.message, true); return; }
+  arsState.data = d;
+  $("#ars-reload").hidden = !!d.gear_at;
+  $("#ars-tiles").hidden = !d.gear_at;
+  $("#ars-sub").textContent = "Что уже собрано на аккаунте: варфреймы, оружие, арчвинги, компаньоны"
+    + (d.gear_at ? ` — по инвентарю, загруженному ${ago(d.gear_at)}.` : ".");
+  if (d.gear_at) renderArsTiles(d);
+  renderArsenal();
+}
+
+// ---------- ephemera viewer: scrub the market's preview clip ----------
+const ev = { frames: [], durs: [], i: 0, playing: true, speed: 1, zoom: 1, cx: 0.5, cy: 0.5, raf: 0, last: 0, acc: 0, e: null, token: 0 };
+const evCanvas = $("#ev-canvas"), evStage = $("#ev-stage");
+$("#ev-close").append(svg("close"));
+$("#ev-close").addEventListener("click", () => $("#eph-viewer").close());
+$("#eph-viewer").addEventListener("close", () => { cancelAnimationFrame(ev.raf); ev.token++; for (const f of ev.frames) f.close && f.close(); ev.frames = []; });
+$("#ev-play").addEventListener("click", () => evSetPlaying(!ev.playing));
+$("#ev-scrub").addEventListener("input", e => { evSetPlaying(false); ev.i = +e.target.value; evDraw(); });
+$$("#ev-speed .chip").forEach(c => c.addEventListener("click", () => {
+  ev.speed = +c.dataset.v;
+  for (const x of $$("#ev-speed .chip")) x.setAttribute("aria-pressed", String(x === c));
+}));
+
+function evSetPlaying(on) {
+  ev.playing = on && ev.frames.length > 1;
+  $("#ev-play").replaceChildren(ev.playing ? h("span", { class: "pause-ico" }) : h("span", { class: "play-ico" }));
+  $("#ev-play").title = ev.playing ? "Пауза (пробел)" : "Воспроизвести (пробел)";
+  ev.last = performance.now(); ev.acc = 0;
+}
+
+function evDraw() {
+  const f = ev.frames[ev.i];
+  const dpr = window.devicePixelRatio || 1;
+  const W = evStage.clientWidth, H = evStage.clientHeight;
+  if (evCanvas.width !== Math.round(W * dpr) || evCanvas.height !== Math.round(H * dpr)) {
+    evCanvas.width = Math.round(W * dpr); evCanvas.height = Math.round(H * dpr);
+  }
+  const g = evCanvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (!f) return;
+  const fw = f.width || f.displayWidth, fh = f.height || f.displayHeight;
+  const base = Math.min(W / fw, H / fh), s = base * ev.zoom;
+  const dw = fw * s, dh = fh * s;
+  // keep the zoom point in the middle; centre the picture when it is smaller than the stage
+  let ox = W / 2 - ev.cx * dw, oy = H / 2 - ev.cy * dh;
+  ox = dw <= W ? (W - dw) / 2 : Math.min(0, Math.max(W - dw, ox));
+  oy = dh <= H ? (H - dh) / 2 : Math.min(0, Math.max(H - dh, oy));
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(f, ox, oy, dw, dh);
+  $("#ev-scrub").value = ev.i;
+}
+
+function evLoop(t) {
+  if (ev.playing && ev.frames.length > 1) {
+    ev.acc += (t - ev.last) * ev.speed;
+    let d = ev.durs[ev.i] || 33;
+    while (ev.acc >= d) { ev.acc -= d; ev.i = (ev.i + 1) % ev.frames.length; d = ev.durs[ev.i] || 33; }
+    evDraw();
+  }
+  ev.last = t;
+  ev.raf = requestAnimationFrame(evLoop);
+}
+
+// drag = scrub through the clip, wheel = zoom at the cursor, double click = reset
+let evDrag = null;
+evStage.addEventListener("pointerdown", e => {
+  if (!ev.frames.length) return;
+  evDrag = { x: e.clientX, y: e.clientY, i: ev.i, cx: ev.cx, cy: ev.cy, pan: e.shiftKey || e.button === 1 };
+  evStage.setPointerCapture(e.pointerId);
+  evStage.classList.add("dragging");
+  if (!evDrag.pan) evSetPlaying(false);
+  $("#ev-hint").classList.add("gone");
+});
+evStage.addEventListener("pointermove", e => {
+  if (!evDrag) return;
+  const dx = e.clientX - evDrag.x, dy = e.clientY - evDrag.y;
+  if (evDrag.pan && ev.zoom > 1) {
+    const W = evStage.clientWidth, H = evStage.clientHeight;
+    ev.cx = Math.min(1, Math.max(0, evDrag.cx - dx / (W * ev.zoom)));
+    ev.cy = Math.min(1, Math.max(0, evDrag.cy - dy / (H * ev.zoom)));
+  } else {
+    const n = ev.frames.length, per = evStage.clientWidth / n * 1.5;
+    ev.i = ((evDrag.i + Math.round(dx / per)) % n + n) % n;
+    if (ev.zoom > 1) ev.cy = Math.min(1, Math.max(0, evDrag.cy - dy / (evStage.clientHeight * ev.zoom)));
+  }
+  evDraw();
+});
+const evUp = () => { evDrag = null; evStage.classList.remove("dragging"); };
+evStage.addEventListener("pointerup", evUp);
+evStage.addEventListener("pointercancel", evUp);
+evStage.addEventListener("wheel", e => {
+  if (!ev.frames.length) return;
+  e.preventDefault();
+  const r = evStage.getBoundingClientRect();
+  const before = ev.zoom;
+  ev.zoom = Math.min(4, Math.max(1, ev.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  if (before === 1 && ev.zoom > 1) { ev.cx = (e.clientX - r.left) / r.width; ev.cy = (e.clientY - r.top) / r.height; }
+  if (ev.zoom === 1) { ev.cx = 0.5; ev.cy = 0.5; }
+  $("#ev-zoom").textContent = `${Math.round(ev.zoom * 100)}%`;
+  evDraw();
+}, { passive: false });
+evStage.addEventListener("dblclick", () => { ev.zoom = 1; ev.cx = 0.5; ev.cy = 0.5; $("#ev-zoom").textContent = "100%"; evDraw(); });
+$("#eph-viewer").addEventListener("keydown", e => {
+  if (!ev.frames.length || e.target.tagName === "INPUT") return;
+  if (e.key === " ") { e.preventDefault(); evSetPlaying(!ev.playing); }
+  else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    e.preventDefault(); evSetPlaying(false);
+    ev.i = (ev.i + (e.key === "ArrowRight" ? 1 : -1) + ev.frames.length) % ev.frames.length; evDraw();
+  }
+});
+new ResizeObserver(() => ev.frames.length && evDraw()).observe(evStage);
+
+async function decodeFrames(buf, token) {
+  const dec = new ImageDecoder({ data: buf, type: "image/webp" });
+  await dec.tracks.ready;
+  const n = dec.tracks.selectedTrack.frameCount;
+  const frames = [], durs = [];
+  for (let k = 0; k < n; k++) {
+    if (token !== ev.token) break;
+    const { image } = await dec.decode({ frameIndex: k });
+    durs.push((image.duration || 33000) / 1000);
+    frames.push(await createImageBitmap(image));
+    image.close();
+  }
+  dec.close();
+  return { frames, durs };
+}
+
+async function openEphViewer(e) {
+  const dlg = $("#eph-viewer");
+  const token = ++ev.token;
+  cancelAnimationFrame(ev.raf);
+  ev.frames = []; ev.durs = []; ev.i = 0; ev.zoom = 1; ev.cx = 0.5; ev.cy = 0.5; ev.e = e;
+  $("#ev-zoom").textContent = "100%";
+  $("#ev-ico").replaceChildren(ephIcon(e, 44));
+  $("#ev-name").textContent = e.name;
+  $("#ev-sub").textContent = `${EPH_KIND_RU[e.kind]} · ${ELEMENT_RU[e.element] || e.element} · ${e.name_en}`;
+  $("#ev-owned").hidden = !e.owned;
+  $("#ev-yt").href = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${e.name_en} Warframe`)}`;
+  $("#ev-wiki").href = `https://warframe.fandom.com/wiki/${encodeURIComponent(e.name_en.replace(/ /g, "_"))}`;
+  $("#ev-market").replaceChildren(...(e.count ? [`на рынке сейчас ${e.count} · от `, plat(e.min_price)] : ["лотов пока не видно"]));
+  $("#ev-watch").textContent = e.watched ? "Уже следите" : "Следить";
+  $("#ev-watch").disabled = !!e.watched;
+  $("#ev-hint").classList.remove("gone");
+  $("#ev-loading").hidden = false;
+  $("#ev-fallback").hidden = true;
+  evCanvas.hidden = false;
+  evSetPlaying(true);
+  if (!dlg.open) dlg.showModal();
+  evDraw();
+  let buf;
+  try {
+    const r = await fetch(`/api/ephemeras/${e.kind}/${e.element}/animation`, { headers: { "X-WFMT": "1" } });
+    if (!r.ok) throw new Error();
+    buf = await r.arrayBuffer();
+  } catch {
+    if (token === ev.token) $("#ev-loading").replaceChildren("Не удалось загрузить превью с маркета.");
+    return;
+  }
+  if (token !== ev.token) return;
+  if (!("ImageDecoder" in window)) {
+    const url = URL.createObjectURL(new Blob([buf], { type: "image/webp" }));
+    $("#ev-fallback").src = url; $("#ev-fallback").hidden = false; evCanvas.hidden = true;
+    $("#ev-loading").hidden = true; $("#ev-hint").textContent = "Ваш браузер не умеет прокручивать ролик — показываю как есть.";
+    return;
+  }
+  try {
+    const { frames, durs } = await decodeFrames(buf, token);
+    if (token !== ev.token) { frames.forEach(f => f.close()); return; }
+    ev.frames = frames; ev.durs = durs;
+    $("#ev-scrub").max = Math.max(0, frames.length - 1);
+    $("#ev-loading").hidden = true;
+    evSetPlaying(true);
+    evDraw();
+    ev.last = performance.now();
+    ev.raf = requestAnimationFrame(evLoop);
+  } catch {
+    $("#ev-loading").replaceChildren("Не удалось показать превью.");
+  }
+}
+
+$("#ev-watch").addEventListener("click", e => busy(e.currentTarget, async () => {
+  const x = ev.e;
+  await api("/api/ephemeras/watch", { method: "POST", body: { kind: x.kind, element: x.element, notify: true } });
+  x.watched = true;
+  $("#ev-watch").textContent = "Уже следите";
+  toast("Слежу за эфемерой — пришлю уведомление о новом лоте");
+  if (currentTab === "ephemeras") loadEphemeras();
+}).then(() => { $("#ev-watch").disabled = true; }).catch(err => toast(err.message, true)));
 
 // ---------- quit ----------
 $("#quit").addEventListener("click", async () => {

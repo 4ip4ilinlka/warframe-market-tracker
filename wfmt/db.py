@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .models import Alert, EphLot, EphWatch, InvItem, InvRiven, PriceSnapshot, RivenWatch, WatchEntry
+from .models import Alert, EphLot, EphWatch, GearItem, InvItem, InvRiven, PriceSnapshot, RivenWatch, WatchEntry
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watch (
@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS secret (key TEXT PRIMARY KEY, value BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS profile (name TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS set_parts (set_slug TEXT PRIMARY KEY, parts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS value_history (hour TEXT PRIMARY KEY, total INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS gear (
+  id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL, gear TEXT NOT NULL, flavour TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS eph_watch (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, element TEXT NOT NULL,
   weapon TEXT, max_price INTEGER, notify INTEGER NOT NULL DEFAULT 0);
@@ -309,3 +311,21 @@ class Db:
 
     def eph_lot_prune(self, older_than: float) -> None:
         self._exec("DELETE FROM eph_lot WHERE seen_at < ?", (older_than,))
+
+    # --- crafted gear (from the last inventory load) ---
+    def gear_save(self, gear: list[GearItem], flavour: list[str], at: datetime) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO gear(id, at, gear, flavour) VALUES (1, ?, ?, ?)",
+            (at.isoformat(), json.dumps([[g.game_ref, g.category, g.rank, g.forma, g.count, g.xp] for g in gear]),
+             json.dumps(list(flavour))),
+        )
+
+    def gear_load(self) -> tuple[list[GearItem], list[str], datetime | None]:
+        rows = self._all("SELECT at, gear, flavour FROM gear WHERE id=1")
+        if not rows:
+            return [], [], None
+        at, gear, flavour = rows[0]
+        return [GearItem(*g) for g in json.loads(gear)], json.loads(flavour), datetime.fromisoformat(at)
+
+    def gear_refs(self) -> set[str]:
+        return {g.game_ref for g in self.gear_load()[0]}

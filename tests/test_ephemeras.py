@@ -225,3 +225,20 @@ async def test_summary_counts_and_cheapest_per_ephemera(tracker):
     assert (s[("lich", "electricity")]["count"], s[("lich", "electricity")]["min_price"]) == (2, 90)
     assert (s[("lich", "heat")]["count"], s[("lich", "heat")]["min_price"]) == (0, None)
     assert s[("sister", "heat")]["name"] == "Царина"
+
+
+def test_parse_ephemeras_keeps_game_ref_and_animation():
+    data = {"data": [{"slug": "vengeful_flame", "element": "heat", "gameRef": "/Lotus/Upgrades/Skins/Effects/Kuva/KuvaFireEphemera",
+                      "animation": "lich_ephemeras/animations/vengeful_flame.webp", "i18n": {"en": {"name": "Vengeful Flame Ephemera"}}}]}
+    (e,) = parse_ephemeras("lich", data)
+    assert e.game_ref == "/Lotus/Upgrades/Skins/Effects/Kuva/KuvaFireEphemera"
+    assert e.animation == "lich_ephemeras/animations/vengeful_flame.webp"
+
+
+@respx.mock
+async def test_old_catalog_cache_without_game_ref_is_refetched(tracker, tmp_path):
+    (tmp_path / "ephemeras.json").write_text(json.dumps({"fetched_at": NOW.timestamp(), "weapons": {}, "ephemeras": [
+        {"kind": "lich", "element": "heat", "slug": "x", "name": "X", "name_en": "X", "thumb": None}]}), encoding="utf-8")
+    mock_catalog()
+    await tracker.load_catalog()
+    assert [e.slug for e in tracker.ephemeras] == ["vengeful_charge", "vengeful_flame", "zarina"]

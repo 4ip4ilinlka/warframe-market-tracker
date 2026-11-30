@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .db import Db
-from .models import Alert, EphWatch, InvItem, InvRiven, RivenWatch
+from .models import Alert, EphWatch, GearItem, InvItem, InvRiven, RivenWatch
 
 VERSION = 1
 SETTING_KEYS = ("inventory_enabled",)
@@ -45,6 +45,10 @@ def snapshot(db: Db, ui: dict, include_inventory: bool) -> dict:
                 "items": [[i.game_ref, i.count, i.rank] for i in items],
                 "rivens": [[r.weapon_game_ref, r.buffs, r.curses, r.rerolls, r.mastery] for r in rivens],
             }
+            gear, flavour, gear_at = db.gear_load()
+            if gear_at is not None:
+                data["inventory"]["gear"] = [[g.game_ref, g.category, g.rank, g.forma, g.count, g.xp] for g in gear]
+                data["inventory"]["flavour"] = flavour
     return data
 
 
@@ -82,4 +86,6 @@ def apply_profile(db: Db, data: dict) -> dict:
         rivens = [InvRiven(w, [tuple(b) for b in bu], [tuple(c) for c in cu], rr, m)
                   for w, bu, cu, rr, m in inv.get("rivens", [])]
         db.inventory_save(items, rivens, datetime.fromisoformat(inv["at"]))
+        if "gear" in inv:
+            db.gear_save([GearItem(*g) for g in inv["gear"]], list(inv.get("flavour") or []), datetime.fromisoformat(inv["at"]))
     return dict(data.get("ui") or {})

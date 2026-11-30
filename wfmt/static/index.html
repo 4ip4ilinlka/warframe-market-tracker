@@ -15,6 +15,7 @@
     <button role="tab" data-tab="inventory" aria-selected="true">Что продать</button>
     <button role="tab" data-tab="orders">Мои лоты</button>
     <button role="tab" data-tab="primes">Праймы</button>
+    <button role="tab" data-tab="arsenal">Арсенал</button>
     <button role="tab" data-tab="watch">Отслеживание</button>
     <button role="tab" data-tab="rivens">Моды разлома</button>
     <button role="tab" data-tab="ephemeras">Эфемеры</button>
@@ -63,6 +64,7 @@
             <button class="chip" data-status="" aria-pressed="true">Все</button>
             <button class="chip" data-status="unlisted" aria-pressed="false">Не выставлено</button>
             <button class="chip" data-status="listed" aria-pressed="false">На продаже</button>
+            <button class="chip" data-status="crafted" aria-pressed="false" title="Детали того, что у вас уже собрано: их можно продавать без сожалений">Уже собрано</button>
           </div>
           <label class="search-box"><span class="search-ico" aria-hidden="true"></span><input id="inv-search" type="search" placeholder="Найти в инвентаре  ( / )" autocomplete="off"></label>
           <select id="inv-sort" aria-label="Сортировка">
@@ -210,6 +212,38 @@
       </section>
     </div>
     <p class="eph-note">Техрот (Кода) на warframe.market не продаются, поэтому их эфемеры отследить там нельзя — на маркете есть только Личи Кувы и Сёстры Парвос.</p>
+  </section>
+
+  <!-- Arsenal -->
+  <section id="tab-arsenal" class="tab" hidden>
+    <div class="page-head">
+      <div><h1>Арсенал</h1><p class="page-sub" id="ars-sub">Что уже собрано на аккаунте: варфреймы, оружие, арчвинги, компаньоны.</p></div>
+    </div>
+    <div class="panel ars-reload" id="ars-reload" hidden>
+      <div><b>Нужна одна новая загрузка инвентаря.</b>
+        <span class="dim">Теперь программа читает и собранное снаряжение. Запустите игру и нажмите «Загрузить инвентарь» на вкладке «Что продать».</span></div>
+      <button class="primary small" id="ars-go-load">Перейти</button>
+    </div>
+    <div class="ars-tiles" id="ars-tiles"></div>
+    <div class="filters">
+      <div class="filter-row">
+        <div class="seg" id="ars-view" role="group" aria-label="Что показать">
+          <button class="chip" data-v="have" aria-pressed="true">Собрано</button>
+          <button class="chip" data-v="missing" aria-pressed="false">Не собрано: праймы</button>
+        </div>
+        <label class="search-box"><span class="search-ico" aria-hidden="true"></span><input id="ars-search" type="search" placeholder="Найти" autocomplete="off"></label>
+        <select id="ars-sort" aria-label="Сортировка">
+          <option value="name">По названию</option>
+          <option value="rank">По рангу</option>
+          <option value="price">По цене комплекта</option>
+          <option value="forma">По числу форм</option>
+        </select>
+        <label class="check"><input type="checkbox" id="ars-prime"> только праймы</label>
+      </div>
+      <div class="chips" id="ars-cats" role="group" aria-label="Тип"></div>
+    </div>
+    <div class="ars-grid" id="ars-grid"></div>
+    <p class="empty" id="ars-empty" hidden></p>
   </section>
 
   <!-- Watch list -->
@@ -376,6 +410,38 @@
       <button type="submit" class="primary" id="refresh-go">Обновить</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="eph-viewer" class="wide-dialog eph-viewer" aria-label="Просмотр эфемеры">
+  <div class="ev-head">
+    <div class="ev-ico" id="ev-ico"></div>
+    <div class="ev-title"><h2 id="ev-name"></h2><div class="dim" id="ev-sub"></div></div>
+    <span class="tag owned" id="ev-owned" hidden>есть у вас</span>
+    <button class="icon-btn" id="ev-close" title="Закрыть" aria-label="Закрыть"></button>
+  </div>
+  <div class="ev-stage" id="ev-stage">
+    <canvas id="ev-canvas"></canvas>
+    <img id="ev-fallback" alt="" hidden>
+    <div class="ev-loading" id="ev-loading"><span class="spin"></span>Загружаю превью…</div>
+    <div class="ev-hint" id="ev-hint">Тяните влево-вправо, чтобы прокрутить · колесо — приблизить · двойной клик — сброс</div>
+  </div>
+  <div class="ev-controls">
+    <button class="icon-btn ev-play" id="ev-play" title="Пауза (пробел)" aria-label="Пауза"></button>
+    <input type="range" id="ev-scrub" min="0" max="0" value="0" aria-label="Кадр">
+    <div class="seg ev-speed" id="ev-speed" role="group" aria-label="Скорость">
+      <button class="chip" data-v="0.25" aria-pressed="false">0.25×</button>
+      <button class="chip" data-v="0.5" aria-pressed="false">0.5×</button>
+      <button class="chip" data-v="1" aria-pressed="true">1×</button>
+    </div>
+    <span class="dim ev-zoom" id="ev-zoom">100%</span>
+  </div>
+  <p class="ev-note dim">Это превью с warframe.market — короткий ролик спереди. Объёмной модели вне игры нет; чтобы посмотреть со всех сторон, откройте видео.</p>
+  <div class="ev-foot">
+    <a class="btn ghost" id="ev-yt" target="_blank" rel="noreferrer">Видео со всех сторон (YouTube)</a>
+    <a class="btn ghost" id="ev-wiki" target="_blank" rel="noreferrer">Вики</a>
+    <span class="ev-market dim" id="ev-market"></span>
+    <button class="primary" id="ev-watch">Следить</button>
+  </div>
 </dialog>
 
 <dialog id="item-drawer" class="drawer" aria-label="Карточка предмета">

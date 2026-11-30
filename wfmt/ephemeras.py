@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -50,6 +51,7 @@ class Ephemera:
     name_en: str
     thumb: str | None
     animation: str | None = None
+    game_ref: str = ""
 
 
 def _strip_prefix(name: str) -> str:
@@ -67,7 +69,7 @@ def parse_ephemeras(kind: str, data: dict) -> list[Ephemera]:
         thumb = en.get("thumb") or ru.get("thumb")
         out.append(Ephemera(kind, e.get("element", ""), e.get("slug", ""),
                             _strip_prefix(ru.get("name") or en.get("name") or e.get("slug", "")),
-                            en.get("name", ""), thumb or None, e.get("animation") or None))
+                            en.get("name", ""), thumb or None, e.get("animation") or None, e.get("gameRef") or ""))
     return out
 
 
@@ -133,7 +135,8 @@ class EphemeraTracker:
 
     async def load_catalog(self, force: bool = False) -> None:
         raw = self._load_cache()
-        if raw and not force and self.clock() - raw.get("fetched_at", 0) < CATALOG_TTL_S:
+        complete = bool(raw) and all("game_ref" in e and "animation" in e for e in raw.get("ephemeras", []))
+        if raw and complete and not force and self.clock() - raw.get("fetched_at", 0) < CATALOG_TTL_S:
             self._apply(raw)
             return
         try:
@@ -162,6 +165,24 @@ class EphemeraTracker:
 
     def ephemera(self, kind: str, element: str) -> Ephemera | None:
         return next((e for e in self.ephemeras if e.kind == kind and e.element == element), None)
+
+    async def animation(self, kind: str, element: str) -> bytes | None:
+        """The market's preview clip of an ephemera (cached on disk; fetched once)."""
+        e = self.ephemera(kind, element)
+        if e is None or not e.animation or not re.fullmatch(r"[a-z0-9_]+", e.slug):
+            return None
+        path = self.cache_path.parent / "anim" / f"{kind}_{e.slug}.webp"
+        try:
+            return path.read_bytes()
+        except OSError:
+            pass
+        resp = await self.http.request("GET", config.MARKET_ASSETS + e.animation)
+        data = resp.content
+        if data[:4] != b"RIFF":
+            return None
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+        return data
 
     # --- watches ---
     def add_watch(self, kind: str, element: str, weapon: str | None, max_price: int | None, *, notify: bool) -> int:

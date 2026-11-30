@@ -384,3 +384,28 @@ async def test_rows_carry_ducats_and_vaulted(tmp_path, db, http):
     db.inventory_save([InvItem("/A/Sys", 1, None)], [], NOW)
     (r,) = (await build_sell_list(c, http, db, now=NOW, riven_prices=False)).rows
     assert (r.ducats, r.vaulted) == (45, True)
+
+
+async def test_sell_rows_mark_parts_of_crafted_items(tmp_path):
+    from wfmt.arsenal import GearItem
+    from wfmt.catalog import Catalog
+    from wfmt.db import Db
+    from wfmt.models import InvItem
+    from wfmt.sell import build_sell_list
+
+    db = Db(tmp_path / "c.db")
+    cat = Catalog(None, tmp_path)
+    cat._index({"fetched_at": 0, "weapons": [], "attrs": [], "items": [
+        {"id": "s", "slug": "protea_prime_set", "game_ref": "/Lotus/Powersuits/Odalisk/ProteaPrime", "name_ru": "Протея Прайм: Комплект",
+         "name_en": "Protea Prime Set", "tags": ["warframe", "prime", "set"], "max_rank": None, "thumb": None},
+        {"id": "c", "slug": "protea_prime_chassis", "game_ref": "/Lotus/Types/Recipes/ProteaPrimeChassis", "name_ru": "Протея Прайм: Каркас",
+         "name_en": "Protea Prime Chassis", "tags": ["warframe", "prime", "component"], "max_rank": None, "thumb": None},
+        {"id": "n", "slug": "nyx_prime_chassis", "game_ref": "/Lotus/Types/Recipes/NyxPrimeChassis", "name_ru": "Никс Прайм: Каркас",
+         "name_en": "Nyx Prime Chassis", "tags": ["warframe", "prime", "component"], "max_rank": None, "thumb": None},
+    ]})
+    now = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    db.inventory_save([InvItem("/Lotus/Types/Recipes/ProteaPrimeChassis", 1, None), InvItem("/Lotus/Types/Recipes/NyxPrimeChassis", 1, None)], [], now)
+    db.gear_save([GearItem("/Lotus/Powersuits/Odalisk/ProteaPrime", "warframe", 30, 0, 1, 900000)], [], now)
+    sl = await build_sell_list(cat, None, db, now=now, riven_prices=False, fetch_medians=False)
+    crafted = {r.slug: r.crafted for r in sl.rows}
+    assert crafted == {"protea_prime_chassis": True, "nyx_prime_chassis": False}
